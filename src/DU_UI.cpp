@@ -115,13 +115,13 @@ void DU_UI::safetyTaskEntry(void* param) {
 void DU_UI::startServices() {
   if (MDNS.begin(_name)) {
     MDNS.addService("duui", "tcp", _port);
-    MDNS.addServiceTxt("duui", "tcp", "proto", du::PROTO_VERSION);
-    MDNS.addServiceTxt("duui", "tcp", "id", _deviceId);
-    MDNS.addServiceTxt("duui", "tcp", "name", _name);
+    MDNS.addServiceTxt("duui", "tcp", "proto", du_ui::PROTO_VERSION);
+    MDNS.addServiceTxt("duui", "tcp", "id", static_cast<const char*>(_deviceId));
+    MDNS.addServiceTxt("duui", "tcp", "name", static_cast<const char*>(_name));
     MDNS.addServiceTxt("duui", "tcp", "auth", (_authToken[0] != '\0') ? "1" : "0");
-    MDNS.addServiceTxt("duui", "tcp", "fw", du::FW_VERSION);
+    MDNS.addServiceTxt("duui", "tcp", "fw", du_ui::FW_VERSION);
     MDNS.addServiceTxt("duui", "tcp", "caps", "estop,lease,ping");
-    Serial.printf("[DU] mDNS: %s.local (proto %s)\n", _name, du::PROTO_VERSION);
+    Serial.printf("[DU] mDNS: %s.local (proto %s)\n", _name, du_ui::PROTO_VERSION);
   }
 
   _ws.begin();
@@ -157,10 +157,10 @@ void DU_UI::startServices() {
 void DU_UI::sendHello(uint8_t num) {
   JsonDocument doc;
   doc["type"] = "hello";
-  doc["proto"] = du::PROTO_VERSION;
+  doc["proto"] = du_ui::PROTO_VERSION;
   doc["id"] = _deviceId;
   doc["name"] = _name;
-  doc["fw"] = du::FW_VERSION;
+  doc["fw"] = du_ui::FW_VERSION;
   JsonArray caps = doc["caps"].to<JsonArray>();
   caps.add("estop");
   caps.add("lease");
@@ -183,26 +183,26 @@ void DU_UI::sendHello(uint8_t num) {
 void DU_UI::sendManifest(uint8_t num) {
   JsonDocument doc;
   doc["type"] = "manifest";
-  doc["proto"] = du::PROTO_VERSION;
+  doc["proto"] = du_ui::PROTO_VERSION;
   JsonArray arr = doc["controls"].to<JsonArray>();
   for (int i = 0; i < _registry.count(); ++i) {
-    const du::ControlEntry* c = _registry.get(i);
+    const du_ui::ControlEntry* c = _registry.get(i);
     JsonObject o = arr.add<JsonObject>();
     o["id"] = c->id;
     o["label"] = c->label;
-    if (c->type == du::ControlType::Joystick) {
+    if (c->type == du_ui::ControlType::Joystick) {
       o["type"] = "joystick";
       o["deadzone"] = c->deadzone;
-    } else if (c->type == du::ControlType::Slider) {
+    } else if (c->type == du_ui::ControlType::Slider) {
       o["type"] = "slider";
       o["min"] = c->minVal;
       o["max"] = c->maxVal;
       o["default"] = c->defaultVal;
       o["step"] = c->step;
-    } else if (c->type == du::ControlType::Button) {
+    } else if (c->type == du_ui::ControlType::Button) {
       o["type"] = "button";
       o["momentary"] = c->momentary;
-    } else if (c->type == du::ControlType::Toggle) {
+    } else if (c->type == du_ui::ControlType::Toggle) {
       o["type"] = "toggle";
       o["default"] = c->boolDefault;
     }
@@ -253,8 +253,8 @@ void DU_UI::handleIncoming(uint8_t num, uint8_t* payload) {
     const char* clientNonce = doc["client_nonce"] | "";
     const char* candHmac = doc["hmac"] | "";
     char expected[65];
-    du::hmacSha256Hex(_authToken, _clientNonces[num], clientNonce, expected);
-    if (clientNonce[0] != '\0' && du::constantTimeHexEquals(expected, candHmac)) {
+    du_ui::hmacSha256Hex(_authToken, _clientNonces[num], clientNonce, expected);
+    if (clientNonce[0] != '\0' && du_ui::constantTimeHexEquals(expected, candHmac)) {
       _lockout.recordSuccess();
       _clientAuthed[num] = true;
       _ws.sendTXT(num, "{\"type\":\"auth_ok\"}");
@@ -339,22 +339,22 @@ void DU_UI::handleIncoming(uint8_t num, uint8_t* payload) {
 
     const char* id = doc["id"];
     if (!id) return;
-    const du::ControlEntry* c = _registry.find(id);
+    const du_ui::ControlEntry* c = _registry.find(id);
     if (!c) return;
 
-    if (c->type == du::ControlType::Joystick && c->joyCb) {
-      float x = du::ControlRegistry::applyDeadzone(doc["x"] | 0.0f, c->deadzone);
-      float y = du::ControlRegistry::applyDeadzone(doc["y"] | 0.0f, c->deadzone);
+    if (c->type == du_ui::ControlType::Joystick && c->joyCb) {
+      float x = du_ui::ControlRegistry::applyDeadzone(doc["x"] | 0.0f, c->deadzone);
+      float y = du_ui::ControlRegistry::applyDeadzone(doc["y"] | 0.0f, c->deadzone);
       bool isNeutral = (x == 0.0f && y == 0.0f);
       if (_safety.canDrive(isNeutral, millis())) {
         c->joyCb(x, y);
       }
-    } else if (c->type == du::ControlType::Slider && c->sliderCb) {
-      float v = du::ControlRegistry::clampFloat(doc["val"] | c->defaultVal, c->minVal, c->maxVal);
+    } else if (c->type == du_ui::ControlType::Slider && c->sliderCb) {
+      float v = du_ui::ControlRegistry::clampFloat(doc["val"] | c->defaultVal, c->minVal, c->maxVal);
       if (!_safety.isEstopLatched()) c->sliderCb(v);
-    } else if (c->type == du::ControlType::Button && c->btnCb) {
+    } else if (c->type == du_ui::ControlType::Button && c->btnCb) {
       if (!_safety.isEstopLatched()) c->btnCb();
-    } else if (c->type == du::ControlType::Toggle && c->toggleCb) {
+    } else if (c->type == du_ui::ControlType::Toggle && c->toggleCb) {
       bool st = doc["val"] | false;
       if (!_safety.isEstopLatched()) c->toggleCb(st);
     }

@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace du {
+namespace du_ui {
 
 // Compact standalone SHA-256 & HMAC-SHA256 (zero heap allocation)
 class Sha256 {
@@ -267,5 +267,5 @@ private:
   char _pairedSecret[65] = {0};
 };
 
-} // namespace du
+} // namespace du_ui_ui
 

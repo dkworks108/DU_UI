@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <functional>
 
-namespace du {
+namespace du_ui {
 
 enum class RobotState : uint8_t {
   Boot = 0,
@@ -201,4 +201,4 @@ private:
   std::function<void()> _failsafeCb = nullptr;
 };
 
-} // namespace du
+} // namespace du_ui_ui

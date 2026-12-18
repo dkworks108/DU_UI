@@ -19,7 +19,7 @@
 #define DU_MAX_LOG_BYTES 192
 #endif
 
-namespace du {
+namespace du_ui {
 
 static constexpr const char* PROTO_VERSION = "1.1";
 static constexpr int PROTO_MAJOR = 1;
@@ -202,4 +202,4 @@ private:
   float _maxSpeed = 0.5f; // Conservative default
 };
 
-} // namespace du
+} // namespace du_ui_ui

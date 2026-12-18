@@ -54,9 +54,9 @@ private:
   bool _lowPower = false;
 
   WebSocketsServer _ws;
-  du::ControlRegistry _registry;
-  du::GlobalLockout _lockout;
-  du::SafetyController _safety;
+  du_ui::ControlRegistry _registry;
+  du_ui::GlobalLockout _lockout;
+  du_ui::SafetyController _safety;
 
   bool _clientAuthed[WEBSOCKETS_SERVER_CLIENT_MAX] = {false};
   char _clientNonces[WEBSOCKETS_SERVER_CLIENT_MAX][33] = {{0}};
