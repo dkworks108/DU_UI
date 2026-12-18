@@ -1,12 +1,16 @@
 DU_UI	KEYWORD1
+safeBegin	KEYWORD2
+setName	KEYWORD2
 setAuthToken	KEYWORD2
 setFailsafeTimeout	KEYWORD2
+setLowPower	KEYWORD2
 onFailsafeStop	KEYWORD2
 addJoystick	KEYWORD2
 addSlider	KEYWORD2
 addButton	KEYWORD2
 addToggle	KEYWORD2
 begin	KEYWORD2
+beginSoftAP	KEYWORD2
 loop	KEYWORD2
 sendTelemetry	KEYWORD2
 log	KEYWORD2
