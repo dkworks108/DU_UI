@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
 
 namespace du_ui {
 
@@ -16,6 +15,9 @@ enum class RobotState : uint8_t {
   Estop
 };
 
+using SafetyCb = void (*)();
+using SafetyCtxCb = void (*)(void*);
+
 // Safety & Arming state machine:
 // - Boot -> Idle -> Connected -> Armed -> Driving
 // - Latched Failsafe and E-stop never transition directly to Driving
@@ -27,10 +29,43 @@ public:
   void setTimeoutMs(uint32_t ms) { _timeoutMs = ms; }
   uint32_t timeoutMs() const { return _timeoutMs; }
   void setIdleDisarmMs(uint32_t ms) { _idleDisarmMs = ms; }
-  void onFailsafeStop(std::function<void()> cb) { _failsafeCb = cb; }
+
+  void onFailsafeStop(SafetyCb cb) {
+    _failsafeCb = cb;
+    _failsafeCtxCb = nullptr;
+    _failsafeCtx = nullptr;
+  }
+  void onFailsafeStop(SafetyCtxCb cb, void* ctx) {
+    _failsafeCb = nullptr;
+    _failsafeCtxCb = cb;
+    _failsafeCtx = ctx;
+  }
+
+  void onEstop(SafetyCb cb) {
+    _estopCb = cb;
+    _estopCtxCb = nullptr;
+    _estopCtx = nullptr;
+  }
+  void onEstop(SafetyCtxCb cb, void* ctx) {
+    _estopCb = nullptr;
+    _estopCtxCb = cb;
+    _estopCtx = ctx;
+  }
+
+  void setSpeedCap(float cap) {
+    if (cap < 0.0f) cap = 0.0f;
+    if (cap > 1.0f) cap = 1.0f;
+    _speedCap = cap;
+  }
+  float speedCap() const { return _speedCap; }
+
+  void setRampMs(uint32_t ms) { _rampMs = ms; }
+  uint32_t rampMs() const { return _rampMs; }
 
   RobotState state() const { return _state; }
-  bool isFailsafeActive() const { return _state == RobotState::Failsafe || _state == RobotState::Estop || _failsafeLatched; }
+  bool isFailsafeActive() const {
+    return _state == RobotState::Failsafe || _state == RobotState::Estop || _failsafeLatched;
+  }
   bool isEstopLatched() const { return _state == RobotState::Estop; }
   bool isArmed() const { return _state == RobotState::Armed || _state == RobotState::Driving; }
   uint32_t failsafeEdges() const { return _failsafeEdges; }
@@ -95,17 +130,21 @@ public:
     if (!_failsafeLatched) {
       _failsafeLatched = true;
       _failsafeEdges++;
-      if (_failsafeCb) _failsafeCb();
+      invokeFailsafe();
     }
   }
 
   void triggerEstop() {
+    bool wasEstop = (_state == RobotState::Estop);
     _state = RobotState::Estop;
     _hasActiveController = false;
     if (!_failsafeLatched) {
       _failsafeLatched = true;
       _failsafeEdges++;
-      if (_failsafeCb) _failsafeCb();
+      invokeFailsafe();
+    }
+    if (!wasEstop) {
+      invokeEstop();
     }
   }
 
@@ -185,11 +224,23 @@ public:
   }
 
 private:
+  void invokeFailsafe() {
+    if (_failsafeCb) _failsafeCb();
+    else if (_failsafeCtxCb) _failsafeCtxCb(_failsafeCtx);
+  }
+
+  void invokeEstop() {
+    if (_estopCb) _estopCb();
+    else if (_estopCtxCb) _estopCtxCb(_estopCtx);
+  }
+
   RobotState _state = RobotState::Boot;
   uint32_t _timeoutMs = 400;
   uint32_t _idleDisarmMs = 60000;
   uint32_t _lastHeartbeatMs = 0;
   uint32_t _lastActivityMs = 0;
+  float _speedCap = 1.0f;
+  uint32_t _rampMs = 0;
   bool _hasActiveController = false;
   bool _failsafeLatched = true;
   uint32_t _failsafeEdges = 1;
@@ -198,7 +249,12 @@ private:
   uint32_t _droppedSeq = 0;
   uint32_t _droppedOversize = 0;
   uint32_t _droppedMalformed = 0;
-  std::function<void()> _failsafeCb = nullptr;
+  SafetyCb _failsafeCb = nullptr;
+  SafetyCtxCb _failsafeCtxCb = nullptr;
+  void* _failsafeCtx = nullptr;
+  SafetyCb _estopCb = nullptr;
+  SafetyCtxCb _estopCtxCb = nullptr;
+  void* _estopCtx = nullptr;
 };
 
-} // namespace du_ui_ui
+} // namespace du_ui

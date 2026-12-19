@@ -5,10 +5,25 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <functional>
 
 #ifndef DU_MAX_CONTROLS
 #define DU_MAX_CONTROLS 16
+#endif
+
+#ifndef DU_MAX_TABS
+#define DU_MAX_TABS 8
+#endif
+
+#ifndef DU_MAX_GROUPS
+#define DU_MAX_GROUPS 8
+#endif
+
+#ifndef DU_MAX_DROPDOWN_OPTIONS
+#define DU_MAX_DROPDOWN_OPTIONS 12
+#endif
+
+#ifndef DU_MAX_TELEMETRY_KEYS
+#define DU_MAX_TELEMETRY_KEYS 16
 #endif
 
 #ifndef DU_MAX_FRAME_BYTES
@@ -21,34 +36,168 @@
 
 namespace du_ui {
 
-static constexpr const char* PROTO_VERSION = "1.1";
+static constexpr const char* PROTO_VERSION = "1.2";
 static constexpr int PROTO_MAJOR = 1;
-static constexpr int PROTO_MINOR = 1;
-static constexpr const char* FW_VERSION = "1.1.0";
+static constexpr int PROTO_MINOR = 2;
+static constexpr const char* FW_VERSION = "1.2.0";
+
+using VoidCb = void (*)();
+using VoidCtxCb = void (*)(void*);
+using BoolCb = void (*)(bool);
+using BoolCtxCb = void (*)(bool, void*);
+using FloatCb = void (*)(float);
+using FloatCtxCb = void (*)(float, void*);
+using JoyCb = void (*)(float, float);
+using JoyCtxCb = void (*)(float, float, void*);
+using IntCb = void (*)(int);
+using IntCtxCb = void (*)(int, void*);
+using DPadCb = void (*)(int, int);
+using DPadCtxCb = void (*)(int, int, void*);
+using StrCb = void (*)(const char*);
+using StrCtxCb = void (*)(const char*, void*);
+using ColorCb = void (*)(uint8_t, uint8_t, uint8_t);
+using ColorCtxCb = void (*)(uint8_t, uint8_t, uint8_t, void*);
+using ClientCb = void (*)(uint8_t);
+using ClientCtxCb = void (*)(uint8_t, void*);
+
+struct DuStats {
+  uint32_t rxFrames = 0;
+  uint32_t txFrames = 0;
+  uint32_t droppedSeq = 0;
+  uint32_t droppedOversize = 0;
+  uint32_t droppedMalformed = 0;
+  uint32_t failsafeEdges = 0;
+  uint32_t reconnects = 0;
+  uint32_t uptimeMs = 0;
+};
 
 enum class ControlType : uint8_t {
   Joystick = 0,
   Slider,
   Button,
-  Toggle
+  Toggle,
+  ArmSwitch,
+  Number,
+  Dropdown,
+  Gauge,
+  LED,
+  Label,
+  Graph,
+  Battery,
+  Status,
+  DPad,
+  ColorPicker,
+  TextInput,
+  DriveBase
+};
+
+struct GroupEntry {
+  char id[25] = {0};
+  char label[32] = {0};
+  char tab[25] = {0};
+  int16_t order = 0;
+};
+
+struct TabEntry {
+  char id[25] = {0};
+  char label[32] = {0};
+  int16_t order = 0;
+};
+
+struct TelemetrySlot {
+  char id[25] = {0};
+  uint32_t lastSentMs = 0;
+  bool used = false;
 };
 
 struct ControlEntry {
-  char id[25] = {0};     // [a-z0-9_]{1,24} + NUL
-  char label[32] = {0};  // UTF-8 up to 31 bytes + NUL
+  char id[25] = {0};
+  char label[32] = {0};
+  char unit[12] = {0};
+  char group[25] = {0};
+  char tab[25] = {0};
+  char hint[48] = {0};
+  char key[16] = {0};
+  char text[64] = {0};
+  char statusLevel[12] = "info";
+  char options[DU_MAX_DROPDOWN_OPTIONS][24] = {{0}};
+  uint8_t optionCount = 0;
+
   ControlType type = ControlType::Button;
   float minVal = 0.0f;
   float maxVal = 100.0f;
   float defaultVal = 0.0f;
-  float deadzone = 0.05f;
+  float currentVal = 0.0f;
+  float deadzone = 0.08f;
   float step = 1.0f;
   bool boolDefault = false;
+  bool boolVal = false;
   bool momentary = true;
   bool confirm = false;
-  std::function<void(float, float)> joyCb = nullptr;
-  std::function<void(float)> sliderCb = nullptr;
-  std::function<void()> btnCb = nullptr;
-  std::function<void(bool)> toggleCb = nullptr;
+  bool requiresArm = false;
+  bool disabled = false;
+  bool hidden = false;
+  bool persist = false;
+  bool invert = false;
+  int16_t order = 0;
+  uint8_t width = 1;
+  uint8_t height = 1;
+  uint32_t rampMs = 0;
+  uint8_t colorR = 0;
+  uint8_t colorG = 245;
+  uint8_t colorB = 255;
+
+  void* cbCtx = nullptr;
+  JoyCb joyCb = nullptr;
+  JoyCtxCb joyCtxCb = nullptr;
+  FloatCb floatCb = nullptr;
+  FloatCtxCb floatCtxCb = nullptr;
+  FloatCb driveLeftCb = nullptr;
+  FloatCb driveRightCb = nullptr;
+  FloatCtxCb driveLeftCtxCb = nullptr;
+  FloatCtxCb driveRightCtxCb = nullptr;
+  VoidCb voidCb = nullptr;
+  VoidCtxCb voidCtxCb = nullptr;
+  BoolCb boolCb = nullptr;
+  BoolCtxCb boolCtxCb = nullptr;
+  IntCb intCb = nullptr;
+  IntCtxCb intCtxCb = nullptr;
+  DPadCb dpadCb = nullptr;
+  DPadCtxCb dpadCtxCb = nullptr;
+  StrCb strCb = nullptr;
+  StrCtxCb strCtxCb = nullptr;
+  ColorCb colorCb = nullptr;
+  ColorCtxCb colorCtxCb = nullptr;
+};
+
+class ControlRegistry;
+
+class DuControl {
+public:
+  uint8_t index = 0;
+  bool valid = false;
+
+  DuControl() = default;
+  DuControl(ControlRegistry* reg, uint8_t idx, bool ok) : index(idx), valid(ok), _reg(reg) {}
+  explicit operator bool() const { return valid; }
+
+  DuControl& unit(const char* u);
+  DuControl& group(const char* g);
+  DuControl& tab(const char* t);
+  DuControl& hint(const char* h);
+  DuControl& confirm(bool c = true);
+  DuControl& arm(bool a = true);
+  DuControl& disabled(bool d = true);
+  DuControl& hidden(bool h = true);
+  DuControl& order(int16_t o);
+  DuControl& key(const char* k);
+  DuControl& size(uint8_t w, uint8_t h = 1);
+  DuControl& persist(bool p = true);
+  DuControl& invert(bool inv = true);
+  DuControl& ramp(uint32_t ms);
+
+private:
+  ControlRegistry* _reg = nullptr;
 };
 
 class ControlRegistry {
@@ -65,63 +214,183 @@ public:
     return true;
   }
 
-  bool addJoystick(const char* id, const char* label,
-                   std::function<void(float, float)> cb, float deadzone = 0.08f) {
-    if (_count >= DU_MAX_CONTROLS || !isValidControlId(id) || !label || find(id)) return false;
-    ControlEntry& c = _controls[_count++];
-    copyUtf8(c.id, sizeof(c.id), id);
-    copyUtf8(c.label, sizeof(c.label), label);
-    c.type = ControlType::Joystick;
-    c.deadzone = clampFloat(deadzone, 0.0f, 0.95f);
-    c.joyCb = cb;
+  static void copyUtf8(char* dst, size_t dstSize, const char* src) {
+    if (dstSize == 0) return;
+    if (!src) {
+      dst[0] = '\0';
+      return;
+    }
+    size_t maxBytes = dstSize - 1;
+    size_t i = 0;
+    while (src[i] != '\0' && i < maxBytes) {
+      dst[i] = src[i];
+      ++i;
+    }
+    while (i > 0 && (static_cast<uint8_t>(dst[i - 1]) & 0xC0) == 0x80 && src[i] != '\0') {
+      --i;
+    }
+    if (i > 0 && (static_cast<uint8_t>(dst[i - 1]) & 0xC0) == 0xC0 && src[i] != '\0') {
+      --i;
+    }
+    dst[i] = '\0';
+  }
+
+  bool addTab(const char* id, const char* label, int16_t order = 0) {
+    if (_tabCount >= DU_MAX_TABS || !isValidControlId(id) || !label) return false;
+    for (int i = 0; i < _tabCount; ++i) {
+      if (std::strcmp(_tabs[i].id, id) == 0) return false;
+    }
+    TabEntry& t = _tabs[_tabCount++];
+    copyUtf8(t.id, sizeof(t.id), id);
+    copyUtf8(t.label, sizeof(t.label), label);
+    t.order = order;
     return true;
   }
 
-  bool addSlider(const char* id, const char* label, float minV, float maxV,
-                 float defV, std::function<void(float)> cb, float step = 1.0f) {
-    if (_count >= DU_MAX_CONTROLS || !isValidControlId(id) || !label || find(id)) return false;
-    if (minV > maxV) return false;
-    ControlEntry& c = _controls[_count++];
+  bool addGroup(const char* id, const char* label, const char* tab = "", int16_t order = 0) {
+    if (_groupCount >= DU_MAX_GROUPS || !isValidControlId(id) || !label) return false;
+    for (int i = 0; i < _groupCount; ++i) {
+      if (std::strcmp(_groups[i].id, id) == 0) return false;
+    }
+    GroupEntry& g = _groups[_groupCount++];
+    copyUtf8(g.id, sizeof(g.id), id);
+    copyUtf8(g.label, sizeof(g.label), label);
+    copyUtf8(g.tab, sizeof(g.tab), tab);
+    g.order = order;
+    return true;
+  }
+
+  DuControl addControlBase(const char* id, const char* label, ControlType type) {
+    if (_count >= DU_MAX_CONTROLS || !isValidControlId(id) || !label || find(id)) {
+      return DuControl(this, 0, false);
+    }
+    uint8_t idx = static_cast<uint8_t>(_count++);
+    ControlEntry& c = _controls[idx];
+    c = ControlEntry{};
     copyUtf8(c.id, sizeof(c.id), id);
     copyUtf8(c.label, sizeof(c.label), label);
-    c.type = ControlType::Slider;
+    c.type = type;
+    c.order = static_cast<int16_t>(idx);
+    return DuControl(this, idx, true);
+  }
+
+  DuControl addJoystick(const char* id, const char* label, JoyCb cb, float deadzone = 0.08f) {
+    DuControl h = addControlBase(id, label, ControlType::Joystick);
+    if (!h.valid) return h;
+    _controls[h.index].deadzone = clampFloat(deadzone, 0.0f, 0.95f);
+    _controls[h.index].joyCb = cb;
+    return h;
+  }
+
+  DuControl addJoystick(const char* id, const char* label, JoyCtxCb cb, void* ctx, float deadzone = 0.08f) {
+    DuControl h = addControlBase(id, label, ControlType::Joystick);
+    if (!h.valid) return h;
+    _controls[h.index].deadzone = clampFloat(deadzone, 0.0f, 0.95f);
+    _controls[h.index].joyCtxCb = cb;
+    _controls[h.index].cbCtx = ctx;
+    return h;
+  }
+
+  DuControl addSlider(const char* id, const char* label, float minV, float maxV,
+                      float defV, FloatCb cb, float step = 1.0f) {
+    if (minV > maxV) return DuControl(this, 0, false);
+    DuControl h = addControlBase(id, label, ControlType::Slider);
+    if (!h.valid) return h;
+    ControlEntry& c = _controls[h.index];
     c.minVal = minV;
     c.maxVal = maxV;
     c.defaultVal = clampFloat(defV, minV, maxV);
+    c.currentVal = c.defaultVal;
     c.step = (step > 0.0f) ? step : 1.0f;
-    c.sliderCb = cb;
-    return true;
+    c.floatCb = cb;
+    return h;
   }
 
-  bool addButton(const char* id, const char* label, std::function<void()> cb,
-                 bool momentary = true, bool confirm = false) {
-    if (_count >= DU_MAX_CONTROLS || !isValidControlId(id) || !label || find(id)) return false;
-    ControlEntry& c = _controls[_count++];
-    copyUtf8(c.id, sizeof(c.id), id);
-    copyUtf8(c.label, sizeof(c.label), label);
-    c.type = ControlType::Button;
+  DuControl addSlider(const char* id, const char* label, float minV, float maxV,
+                      float defV, FloatCtxCb cb, void* ctx, float step = 1.0f) {
+    if (minV > maxV) return DuControl(this, 0, false);
+    DuControl h = addControlBase(id, label, ControlType::Slider);
+    if (!h.valid) return h;
+    ControlEntry& c = _controls[h.index];
+    c.minVal = minV;
+    c.maxVal = maxV;
+    c.defaultVal = clampFloat(defV, minV, maxV);
+    c.currentVal = c.defaultVal;
+    c.step = (step > 0.0f) ? step : 1.0f;
+    c.floatCtxCb = cb;
+    c.cbCtx = ctx;
+    return h;
+  }
+
+  DuControl addButton(const char* id, const char* label, VoidCb cb,
+                      bool momentary = true, bool confirm = false) {
+    DuControl h = addControlBase(id, label, ControlType::Button);
+    if (!h.valid) return h;
+    ControlEntry& c = _controls[h.index];
     c.momentary = momentary;
     c.confirm = confirm;
-    c.btnCb = cb;
-    return true;
+    c.voidCb = cb;
+    return h;
   }
 
-  bool addToggle(const char* id, const char* label, bool defState, std::function<void(bool)> cb) {
-    if (_count >= DU_MAX_CONTROLS || !isValidControlId(id) || !label || find(id)) return false;
-    ControlEntry& c = _controls[_count++];
-    copyUtf8(c.id, sizeof(c.id), id);
-    copyUtf8(c.label, sizeof(c.label), label);
-    c.type = ControlType::Toggle;
+  DuControl addButton(const char* id, const char* label, VoidCtxCb cb, void* ctx,
+                      bool momentary = true, bool confirm = false) {
+    DuControl h = addControlBase(id, label, ControlType::Button);
+    if (!h.valid) return h;
+    ControlEntry& c = _controls[h.index];
+    c.momentary = momentary;
+    c.confirm = confirm;
+    c.voidCtxCb = cb;
+    c.cbCtx = ctx;
+    return h;
+  }
+
+  DuControl addToggle(const char* id, const char* label, bool defState, BoolCb cb) {
+    DuControl h = addControlBase(id, label, ControlType::Toggle);
+    if (!h.valid) return h;
+    ControlEntry& c = _controls[h.index];
     c.boolDefault = defState;
-    c.toggleCb = cb;
-    return true;
+    c.boolVal = defState;
+    c.boolCb = cb;
+    return h;
+  }
+
+  DuControl addToggle(const char* id, const char* label, bool defState, BoolCtxCb cb, void* ctx) {
+    DuControl h = addControlBase(id, label, ControlType::Toggle);
+    if (!h.valid) return h;
+    ControlEntry& c = _controls[h.index];
+    c.boolDefault = defState;
+    c.boolVal = defState;
+    c.boolCtxCb = cb;
+    c.cbCtx = ctx;
+    return h;
   }
 
   int count() const { return _count; }
+  int tabCount() const { return _tabCount; }
+  int groupCount() const { return _groupCount; }
+
+  const TabEntry* getTab(int idx) const {
+    return (idx >= 0 && idx < _tabCount) ? &_tabs[idx] : nullptr;
+  }
+  const GroupEntry* getGroup(int idx) const {
+    return (idx >= 0 && idx < _groupCount) ? &_groups[idx] : nullptr;
+  }
+
+  ControlEntry* getMutable(int idx) {
+    return (idx >= 0 && idx < _count) ? &_controls[idx] : nullptr;
+  }
   const ControlEntry* get(int idx) const {
     return (idx >= 0 && idx < _count) ? &_controls[idx] : nullptr;
   }
 
+  ControlEntry* findMutable(const char* id) {
+    if (!id) return nullptr;
+    for (int i = 0; i < _count; ++i) {
+      if (std::strcmp(_controls[i].id, id) == 0) return &_controls[i];
+    }
+    return nullptr;
+  }
   const ControlEntry* find(const char* id) const {
     if (!id) return nullptr;
     for (int i = 0; i < _count; ++i) {
@@ -160,25 +429,85 @@ public:
 private:
   ControlEntry _controls[DU_MAX_CONTROLS];
   int _count = 0;
-
-  static void copyUtf8(char* dst, size_t dstSize, const char* src) {
-    if (dstSize == 0) return;
-    size_t maxBytes = dstSize - 1;
-    size_t i = 0;
-    while (src[i] != '\0' && i < maxBytes) {
-      dst[i] = src[i];
-      ++i;
-    }
-    // Avoid splitting a multi-byte UTF-8 sequence at the boundary
-    while (i > 0 && (static_cast<uint8_t>(dst[i - 1]) & 0xC0) == 0x80 && src[i] != '\0') {
-      --i;
-    }
-    if (i > 0 && (static_cast<uint8_t>(dst[i - 1]) & 0xC0) == 0xC0 && src[i] != '\0') {
-      --i;
-    }
-    dst[i] = '\0';
-  }
+  TabEntry _tabs[DU_MAX_TABS];
+  int _tabCount = 0;
+  GroupEntry _groups[DU_MAX_GROUPS];
+  int _groupCount = 0;
 };
+
+inline DuControl& DuControl::unit(const char* u) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) ControlRegistry::copyUtf8(c->unit, sizeof(c->unit), u);
+  return *this;
+}
+inline DuControl& DuControl::group(const char* g) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) ControlRegistry::copyUtf8(c->group, sizeof(c->group), g);
+  return *this;
+}
+inline DuControl& DuControl::tab(const char* t) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) ControlRegistry::copyUtf8(c->tab, sizeof(c->tab), t);
+  return *this;
+}
+inline DuControl& DuControl::hint(const char* h) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) ControlRegistry::copyUtf8(c->hint, sizeof(c->hint), h);
+  return *this;
+}
+inline DuControl& DuControl::confirm(bool conf) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) c->confirm = conf;
+  return *this;
+}
+inline DuControl& DuControl::arm(bool a) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) c->requiresArm = a;
+  return *this;
+}
+inline DuControl& DuControl::disabled(bool d) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) c->disabled = d;
+  return *this;
+}
+inline DuControl& DuControl::hidden(bool h) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) c->hidden = h;
+  return *this;
+}
+inline DuControl& DuControl::order(int16_t o) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) c->order = o;
+  return *this;
+}
+inline DuControl& DuControl::key(const char* k) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) ControlRegistry::copyUtf8(c->key, sizeof(c->key), k);
+  return *this;
+}
+inline DuControl& DuControl::size(uint8_t w, uint8_t h) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) {
+    c->width = w;
+    c->height = h;
+  }
+  return *this;
+}
+inline DuControl& DuControl::persist(bool p) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) c->persist = p;
+  return *this;
+}
+inline DuControl& DuControl::invert(bool inv) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) c->invert = inv;
+  return *this;
+}
+inline DuControl& DuControl::ramp(uint32_t ms) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) c->rampMs = ms;
+  return *this;
+}
 
 class DifferentialDriveMixer {
 public:
@@ -202,4 +531,4 @@ private:
   float _maxSpeed = 0.5f; // Conservative default
 };
 
-} // namespace du_ui_ui
+} // namespace du_ui
