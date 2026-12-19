@@ -1,0 +1,44 @@
+{
+  "name": "DU_UI",
+  "version": "1.2.0",
+  "description": "Zero-config, safety-first Wi-Fi WebSocket & mDNS UI controller for ESP32 robots (Non-Commercial Use Only).",
+  "keywords": ["esp32", "robotics", "websocket", "mdns", "ui", "dubant"],
+  "homepage": "https://github.com/dkworks108/DU-UI",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dkworks108/DU_UI.git"
+  },
+  "authors": [
+    {
+      "name": "Doresh Kumawat",
+      "email": "dkworks108@gmail.com",
+      "maintainer": true
+    }
+  ],
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "frameworks": ["arduino"],
+  "platforms": ["espressif32"],
+  "headers": ["DU_UI.h"],
+  "dependencies": {
+    "links2004/WebSockets": "^2.4.0",
+    "bblanchon/ArduinoJson": "^7.0.0"
+  },
+  "examples": [
+    {
+      "name": "BasicRover",
+      "base": "examples/BasicRover",
+      "files": ["BasicRover.ino"]
+    },
+    {
+      "name": "StopTimeTest",
+      "base": "examples/StopTimeTest",
+      "files": ["StopTimeTest.ino"]
+    },
+    {
+      "name": "FullShowcase",
+      "base": "examples/FullShowcase",
+      "files": ["FullShowcase.ino"]
+    }
+  ]
+}
+
