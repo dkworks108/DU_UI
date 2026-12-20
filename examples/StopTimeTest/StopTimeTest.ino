@@ -29,6 +29,8 @@ void setup() {
   du.setFailsafeTimeout(400);
   du.addJoystick("drive", "Drive", onDrive, 0.05f);
   du.onFailsafeStop(onFailsafe);
+  // NOTE: ESP32 only supports 2.4 GHz Wi-Fi (not 5 GHz).
+  // Keep strapping pins (GPIO 0, 2, 12) and UART0 (GPIO 1 TX, GPIO 3 RX) clear while flashing.
   du.begin("YOUR_WIFI_SSID", "YOUR_WIFI_PASS");
 }
 

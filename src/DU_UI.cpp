@@ -625,7 +625,16 @@ void DU_UI::begin(const char* ssid, const char* pass) {
   esp_wifi_set_country_code(_countryCode, true);
   WiFi.setSleep(_lowPower);
   WiFi.begin(ssid, pass);
+
+  static constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000U;
+  uint32_t startMs = millis();
   while (WiFi.status() != WL_CONNECTED) {
+    if (static_cast<uint32_t>(millis() - startMs) >= WIFI_CONNECT_TIMEOUT_MS) {
+      Serial.println("[DU] ERROR: Wi-Fi connection timed out after 15s.");
+      Serial.println("[DU] Check: (1) ESP32 only supports 2.4 GHz Wi-Fi (not 5 GHz),");
+      Serial.println("[DU]        (2) SSID/password are exact, (3) router signal is in range.");
+      return;
+    }
     delay(250);
   }
   Serial.printf("[DU] Wi-Fi connected %s\n", WiFi.localIP().toString().c_str());

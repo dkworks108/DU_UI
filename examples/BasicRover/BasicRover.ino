@@ -1,10 +1,6 @@
-#include <WiFi.h>
 #include <DU_UI.h>
 
-const char* WIFI_SSID = "Airtel_yolabs_apr";
-const char* WIFI_PASS = "yolabs4321";
-
-DU_UI du("basic-rover");  // v1.0.0 takes (robotName, wsPort = 81)
+DU_UI du;
 
 void onDrive(float x, float y) {
   (void)x;
@@ -15,30 +11,25 @@ void onDrive(float x, float y) {
 void onSpeed(float v) { (void)v; }
 void onHorn() { du.log("Beep!"); }
 void onLights(bool on) { du.log(on ? "Lights ON" : "Lights OFF"); }
-void onFailsafe() { du.log("WARN: Failsafe: motors stopped"); }  // 1 arg in v1.0.0
+void onFailsafe() { du.log("Failsafe: motors stopped", "warn"); }
 
 void setup() {
   Serial.begin(115200);
-
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-  Serial.print("Connecting to Wi-Fi");
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(300);
-    Serial.print(".");
-  }
-  Serial.print("\nConnected! IP: ");
-  Serial.println(WiFi.localIP());
-
+  du.safeBegin({2, 4, 12, 13});
+  du.setName("basic-rover");
   du.setAuthToken("482913");
   du.addJoystick("drive", "Drive", onDrive, 0.08f);
   du.addSlider("speed", "Max Speed", 0, 100, 50, onSpeed);
   du.addButton("horn", "Horn", onHorn);
   du.addToggle("lights", "Lights", false, onLights);
   du.onFailsafeStop(onFailsafe);
-  du.begin();  // 0 args in v1.0.0
+  // NOTE: ESP32 only supports 2.4 GHz Wi-Fi (not 5 GHz).
+  // Keep strapping pins (GPIO 0, 2, 12) and UART0 (GPIO 1 TX, GPIO 3 RX) clear while flashing.
+  du.begin("YOUR_WIFI_SSID", "YOUR_WIFI_PASS");
 }
 
 void loop() {
   du.loop();
-  du.sendTelemetry("battery", "Battery", 11.8f, "V");  // (id, label, value, unit)
+  du.sendTelemetry("battery", 11.8f, "V", "Battery");
 }
+

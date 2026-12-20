@@ -61,6 +61,8 @@ void setup() {
   du.addLabel("fw_lbl", "Firmware", "v1.2.0").tab("tune");
   du.addStatus("sys_status", "System", "Ready", "ok").tab("drive");
 
+  // NOTE: ESP32 only supports 2.4 GHz Wi-Fi (not 5 GHz).
+  // Keep strapping pins (GPIO 0, 2, 12) and UART0 (GPIO 1 TX, GPIO 3 RX) clear while flashing.
   du.begin("YOUR_WIFI_SSID", "YOUR_WIFI_PASS");
 }
 
@@ -75,3 +77,4 @@ void loop() {
     du.sendTelemetry("heap", "Free Heap", static_cast<float>(du.getFreeHeap()), "B");
   }
 }
+
