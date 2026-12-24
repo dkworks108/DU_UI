@@ -1,6 +1,6 @@
 {
   "name": "DU_UI",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Zero-config, safety-first Wi-Fi WebSocket & mDNS UI controller for ESP32 robots (Non-Commercial Use Only).",
   "keywords": ["esp32", "robotics", "websocket", "mdns", "ui", "dubant"],
   "homepage": "https://github.com/dkworks108/DU-UI",

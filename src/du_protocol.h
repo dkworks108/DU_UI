@@ -152,6 +152,9 @@ struct ControlEntry {
   JoyCtxCb joyCtxCb = nullptr;
   FloatCb floatCb = nullptr;
   FloatCtxCb floatCtxCb = nullptr;
+  FloatCb commitFloatCb = nullptr;
+  FloatCtxCb commitFloatCtxCb = nullptr;
+  void* commitCtx = nullptr;
   FloatCb driveLeftCb = nullptr;
   FloatCb driveRightCb = nullptr;
   FloatCtxCb driveLeftCtxCb = nullptr;
@@ -195,6 +198,8 @@ public:
   DuControl& persist(bool p = true);
   DuControl& invert(bool inv = true);
   DuControl& ramp(uint32_t ms);
+  DuControl& onCommit(FloatCb cb);
+  DuControl& onCommit(FloatCtxCb cb, void* ctx);
 
 private:
   ControlRegistry* _reg = nullptr;
@@ -508,6 +513,109 @@ inline DuControl& DuControl::ramp(uint32_t ms) {
   if (auto* c = _reg->getMutable(index)) c->rampMs = ms;
   return *this;
 }
+inline DuControl& DuControl::onCommit(FloatCb cb) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) {
+    c->commitFloatCb = cb;
+    c->commitFloatCtxCb = nullptr;
+    c->commitCtx = nullptr;
+  }
+  return *this;
+}
+inline DuControl& DuControl::onCommit(FloatCtxCb cb, void* ctx) {
+  if (!valid || !_reg) return *this;
+  if (auto* c = _reg->getMutable(index)) {
+    c->commitFloatCb = nullptr;
+    c->commitFloatCtxCb = cb;
+    c->commitCtx = ctx;
+  }
+  return *this;
+}
+
+class LogCoalescer {
+public:
+  void setWindowMs(uint32_t ms) { _windowMs = ms; }
+  uint32_t windowMs() const { return _windowMs; }
+
+  // Returns true if this log should be emitted now; suppressedOut receives the
+  // count of prior identical messages suppressed during the previous window.
+  bool shouldSend(const char* msg, const char* level, uint32_t nowMs, uint32_t& suppressedOut) {
+    suppressedOut = 0;
+    const char* m = msg ? msg : "";
+    const char* lvl = level ? level : "info";
+    bool sameMsg = _hasLast && (std::strncmp(_lastMsg, m, sizeof(_lastMsg) - 1) == 0) &&
+                   (std::strncmp(_lastLevel, lvl, sizeof(_lastLevel) - 1) == 0);
+    if (sameMsg && _windowMs > 0 && static_cast<uint32_t>(nowMs - _lastSentMs) < _windowMs) {
+      _suppressedCount++;
+      return false;
+    }
+    suppressedOut = _suppressedCount;
+    _suppressedCount = 0;
+    ControlRegistry::copyUtf8(_lastMsg, sizeof(_lastMsg), m);
+    ControlRegistry::copyUtf8(_lastLevel, sizeof(_lastLevel), lvl);
+    _lastSentMs = nowMs;
+    _hasLast = true;
+    return true;
+  }
+
+  uint32_t suppressedCount() const { return _suppressedCount; }
+
+private:
+  char _lastMsg[DU_MAX_LOG_BYTES] = {0};
+  char _lastLevel[12] = {0};
+  uint32_t _lastSentMs = 0;
+  uint32_t _windowMs = 300;
+  uint32_t _suppressedCount = 0;
+  bool _hasLast = false;
+};
+
+struct TelemetryBatchItem {
+  char id[25] = {0};
+  char label[32] = {0};
+  char unit[12] = {0};
+  float val = 0.0f;
+  bool used = false;
+};
+
+class TelemetryBatcher {
+public:
+  void begin() {
+    _count = 0;
+    for (int i = 0; i < DU_MAX_TELEMETRY_KEYS; ++i) {
+      _items[i].used = false;
+    }
+  }
+
+  bool add(const char* id, const char* label, float value, const char* unit = "") {
+    if (!id || id[0] == '\0') return false;
+    for (int i = 0; i < _count; ++i) {
+      if (_items[i].used && std::strcmp(_items[i].id, id) == 0) {
+        _items[i].val = value;
+        if (label) ControlRegistry::copyUtf8(_items[i].label, sizeof(_items[i].label), label);
+        if (unit) ControlRegistry::copyUtf8(_items[i].unit, sizeof(_items[i].unit), unit);
+        return true;
+      }
+    }
+    if (_count >= DU_MAX_TELEMETRY_KEYS) return false;
+    TelemetryBatchItem& it = _items[_count++];
+    it.used = true;
+    ControlRegistry::copyUtf8(it.id, sizeof(it.id), id);
+    ControlRegistry::copyUtf8(it.label, sizeof(it.label), label ? label : id);
+    ControlRegistry::copyUtf8(it.unit, sizeof(it.unit), unit ? unit : "");
+    it.val = value;
+    return true;
+  }
+
+  int count() const { return _count; }
+  const TelemetryBatchItem* item(int idx) const {
+    return (idx >= 0 && idx < _count && _items[idx].used) ? &_items[idx] : nullptr;
+  }
+  void clear() { begin(); }
+
+private:
+  TelemetryBatchItem _items[DU_MAX_TELEMETRY_KEYS];
+  int _count = 0;
+};
 
 class DifferentialDriveMixer {
 public:

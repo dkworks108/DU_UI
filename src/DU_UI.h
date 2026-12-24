@@ -50,6 +50,7 @@ public:
   void onEstop(du_ui::VoidCtxCb cb, void* ctx);
   void onConnect(du_ui::ClientCb cb);
   void onConnect(du_ui::ClientCtxCb cb, void* ctx);
+  void onDisconnect(du_ui::VoidCb cb);
   void onDisconnect(du_ui::ClientCb cb);
   void onDisconnect(du_ui::ClientCtxCb cb, void* ctx);
   void onIdentify(du_ui::VoidCb cb);
@@ -153,6 +154,12 @@ public:
   void setStatus(const char* id, const char* text, const char* level = "info");
 
   // Telemetry, logging & notifications
+  void setLogCoalesceMs(uint32_t ms);
+  void setTelemetryBatchInterval(uint32_t ms);
+  void beginTelemetryBatch();
+  void addTelemetry(const char* id, float value, const char* unit = "", const char* label = nullptr);
+  void addTelemetry(const char* id, const char* label, float value, const char* unit = "");
+  void sendTelemetryBatch();
   void sendTelemetry(const char* id, float value, const char* unit = "", const char* label = nullptr);
   void sendTelemetry(const char* id, const char* label, float value, const char* unit = "");
   void log(const char* msg, const char* level = "info");
@@ -184,6 +191,10 @@ private:
   du_ui::DifferentialDriveMixer _mixer;
 
   du_ui::TelemetrySlot _telemSlots[DU_MAX_TELEMETRY_KEYS];
+  du_ui::TelemetryBatcher _telemBatcher;
+  du_ui::LogCoalescer _logCoalescer;
+  uint32_t _telemBatchIntervalMs = 250;
+  uint32_t _lastBatchFlushMs = 0;
   bool _clientAuthed[WEBSOCKETS_SERVER_CLIENT_MAX] = {false};
   char _clientNonces[WEBSOCKETS_SERVER_CLIENT_MAX][33] = {{0}};
   int8_t _leaseHolder = -1;
@@ -200,6 +211,7 @@ private:
   du_ui::ClientCtxCb _onConnectCtxCb = nullptr;
   void* _onConnectCtx = nullptr;
 
+  du_ui::VoidCb _onDisconnectVoidCb = nullptr;
   du_ui::ClientCb _onDisconnectCb = nullptr;
   du_ui::ClientCtxCb _onDisconnectCtxCb = nullptr;
   void* _onDisconnectCtx = nullptr;

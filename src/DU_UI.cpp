@@ -15,6 +15,9 @@ void DU_UI::safeBegin(std::initializer_list<uint8_t> safePins, uint8_t safeLevel
     pinMode(pin, OUTPUT);
     digitalWrite(pin, safeLevel);
   }
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
+  WiFi.setSleep(_lowPower);
+#endif
 }
 
 void DU_UI::setName(const char* name) {
@@ -91,12 +94,20 @@ void DU_UI::onConnect(du_ui::ClientCtxCb cb, void* ctx) {
   _onConnectCtx = ctx;
 }
 
+void DU_UI::onDisconnect(du_ui::VoidCb cb) {
+  _onDisconnectVoidCb = cb;
+  _onDisconnectCb = nullptr;
+  _onDisconnectCtxCb = nullptr;
+  _onDisconnectCtx = nullptr;
+}
 void DU_UI::onDisconnect(du_ui::ClientCb cb) {
+  _onDisconnectVoidCb = nullptr;
   _onDisconnectCb = cb;
   _onDisconnectCtxCb = nullptr;
   _onDisconnectCtx = nullptr;
 }
 void DU_UI::onDisconnect(du_ui::ClientCtxCb cb, void* ctx) {
+  _onDisconnectVoidCb = nullptr;
   _onDisconnectCb = nullptr;
   _onDisconnectCtxCb = cb;
   _onDisconnectCtx = ctx;
@@ -614,6 +625,9 @@ void DU_UI::initDeviceIdentity() {
 void DU_UI::begin() {
   _bootMs = millis();
   initDeviceIdentity();
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
+  WiFi.setSleep(_lowPower);
+#endif
   Serial.printf("[DU] Ready %s\n", WiFi.localIP().toString().c_str());
   startServices();
 }
@@ -702,6 +716,8 @@ void DU_UI::startServices() {
         _safety.onAuthenticated();
         sendManifest(num);
         sendState(num);
+      } else {
+        _ws.sendTXT(num, "{\"type\":\"auth_required\"}");
       }
       if (_onConnectCb) _onConnectCb(num);
       else if (_onConnectCtxCb) _onConnectCtxCb(num, _onConnectCtx);
@@ -721,7 +737,8 @@ void DU_UI::startServices() {
         driveStop();
         _reconnects++;
       }
-      if (_onDisconnectCb) _onDisconnectCb(num);
+      if (_onDisconnectVoidCb) _onDisconnectVoidCb();
+      else if (_onDisconnectCb) _onDisconnectCb(num);
       else if (_onDisconnectCtxCb) _onDisconnectCtxCb(num, _onDisconnectCtx);
     }
   });
@@ -1173,8 +1190,14 @@ void DU_UI::handleIncoming(uint8_t num, uint8_t* payload) {
         if (_safety.isEstopLatched()) break;
         float v = du_ui::ControlRegistry::clampFloat(doc["val"] | c->defaultVal, c->minVal, c->maxVal);
         c->currentVal = v;
-        if (c->floatCb) c->floatCb(v);
-        else if (c->floatCtxCb) c->floatCtxCb(v, c->cbCtx);
+        bool isCommit = doc["commit"] | false;
+        if (isCommit && (c->commitFloatCb || c->commitFloatCtxCb)) {
+          if (c->commitFloatCb) c->commitFloatCb(v);
+          else if (c->commitFloatCtxCb) c->commitFloatCtxCb(v, c->commitCtx);
+        } else {
+          if (c->floatCb) c->floatCb(v);
+          else if (c->floatCtxCb) c->floatCtxCb(v, c->cbCtx);
+        }
         break;
       }
       case du_ui::ControlType::Button: {
@@ -1259,6 +1282,11 @@ void DU_UI::loop() {
                    _identifyActiveHigh ? LOW : HIGH);
     }
   }
+  if (_telemBatcher.count() > 0 && _telemBatchIntervalMs > 0 &&
+      static_cast<uint32_t>(now - _lastBatchFlushMs) >= _telemBatchIntervalMs) {
+    _lastBatchFlushMs = now;
+    sendTelemetryBatch();
+  }
   if (now - _lastSysTelemMs >= 5000U) {
     _lastSysTelemMs = now;
     sendTelemetry("free_heap", static_cast<float>(ESP.getFreeHeap()), "B", "Free Heap");
@@ -1284,6 +1312,45 @@ du_ui::TelemetrySlot* DU_UI::findOrAllocTelemSlot(const char* id) {
   return nullptr;
 }
 
+void DU_UI::setLogCoalesceMs(uint32_t ms) {
+  _logCoalescer.setWindowMs(ms);
+}
+
+void DU_UI::setTelemetryBatchInterval(uint32_t ms) {
+  _telemBatchIntervalMs = ms;
+}
+
+void DU_UI::beginTelemetryBatch() {
+  _telemBatcher.begin();
+}
+
+void DU_UI::addTelemetry(const char* id, float value, const char* unit, const char* label) {
+  _telemBatcher.add(id, label, value, unit);
+}
+
+void DU_UI::addTelemetry(const char* id, const char* label, float value, const char* unit) {
+  _telemBatcher.add(id, label, value, unit);
+}
+
+void DU_UI::sendTelemetryBatch() {
+  if (_telemBatcher.count() == 0) return;
+  JsonDocument doc;
+  doc["type"] = "telemetry_batch";
+  JsonArray items = doc["items"].to<JsonArray>();
+  for (int i = 0; i < _telemBatcher.count(); ++i) {
+    const auto* it = _telemBatcher.item(i);
+    if (!it) continue;
+    JsonObject o = items.add<JsonObject>();
+    o["id"] = it->id;
+    o["label"] = it->label;
+    o["val"] = it->val;
+    o["unit"] = it->unit;
+  }
+  broadcastDoc(doc);
+  _telemBatcher.clear();
+  _lastBatchFlushMs = millis();
+}
+
 void DU_UI::sendTelemetry(const char* id, float value, const char* unit, const char* label) {
   if (!id) return;
   uint32_t now = millis();
@@ -1307,10 +1374,17 @@ void DU_UI::sendTelemetry(const char* id, const char* label, float value, const 
 }
 
 void DU_UI::log(const char* msg, const char* level) {
+  uint32_t suppressed = 0;
+  const char* m = msg ? msg : "";
+  const char* lvl = level ? level : "info";
+  if (!_logCoalescer.shouldSend(m, lvl, millis(), suppressed)) {
+    return;
+  }
   JsonDocument doc;
   doc["type"] = "log";
-  doc["level"] = level ? level : "info";
-  doc["msg"] = msg ? msg : "";
+  doc["level"] = lvl;
+  doc["msg"] = m;
+  if (suppressed > 0) doc["suppressed"] = suppressed;
   broadcastDoc(doc);
 }
 
